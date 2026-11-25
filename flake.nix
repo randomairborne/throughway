@@ -32,6 +32,7 @@
             aws-lc
             zstd
             rust-jemalloc-sys
+            sqlite
           ];
           nativeBuildInputs = with pkgs; [
             pkg-config
