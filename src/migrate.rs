@@ -25,8 +25,10 @@ pub fn prepare_database<P: AsRef<Path>>(
         ) STRICT",
         (),
     )?;
-    let mut remaining_file_migrations = list_file_migrations(path.as_ref())?.into_iter();
-    let mut remaining_db_migrations = list_db_migrations(connection)?.into_iter();
+    let mut remaining_file_migrations =
+        list_file_migrations(path.as_ref())?.into_iter();
+    let mut remaining_db_migrations =
+        list_db_migrations(connection)?.into_iter();
 
     while let Some(db_migration) = remaining_db_migrations.next()
         && let Some(file_migration) = remaining_file_migrations.next()
@@ -58,9 +60,13 @@ pub fn prepare_database<P: AsRef<Path>>(
     Ok(())
 }
 
-fn list_db_migrations(connection: &Connection) -> rusqlite::Result<Box<[MigrationMetadata]>> {
+fn list_db_migrations(
+    connection: &Connection,
+) -> rusqlite::Result<Box<[MigrationMetadata]>> {
     connection
-        .prepare("SELECT hash, ordering FROM _db_migrations ORDER BY ordering ASC")?
+        .prepare(
+            "SELECT hash, ordering FROM _db_migrations ORDER BY ordering ASC",
+        )?
         .query_map([], |v| {
             Ok(MigrationMetadata {
                 hash: Hash::from_bytes(v.get(0)?),
@@ -76,7 +82,8 @@ fn list_file_migrations(path: &Path) -> std::io::Result<Box<[Migration]>> {
     while let Some(directory_entry) = migrations_directory.next() {
         let directory_entry = directory_entry?;
 
-        let migration_contents = std::fs::read_to_string(directory_entry.path())?;
+        let migration_contents =
+            std::fs::read_to_string(directory_entry.path())?;
         let hash = blake3::hash(migration_contents.as_bytes());
 
         let ordering: u32 = directory_entry

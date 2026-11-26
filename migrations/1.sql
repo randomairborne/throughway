@@ -2,12 +2,12 @@ CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     handle TEXT NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
-    pfp_id BLOB NOT NULL
+    pfp BLOB NOT NULL
 ) STRICT;
 
 CREATE TABLE user_auth (
-    id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    email TEXT NOT NULL,
+    id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL
 ) STRICT;
 
@@ -43,7 +43,7 @@ CREATE TABLE messages (
     id INTEGER PRIMARY KEY,
     content TEXT NOT NULL,
     author INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    space INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE
+    channel INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE
 ) STRICT;
 
 CREATE TABLE message_attachments (
