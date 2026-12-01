@@ -3,16 +3,15 @@ use std::sync::Arc;
 use argon2::{Argon2, PasswordHasher as _, PasswordVerifier as _};
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::State,
     routing::{get, post},
 };
 use rand::distr::{Alphanumeric, SampleString as _};
 use rusqlite::OpenFlags;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     db::{MessageDatabase, MessageDbHandle},
-    model::{ImageHash, User},
+    model::{LoginCredentials, LoginResponse, User, UserCreate, UserUpdate},
 };
 
 mod auth_extractor;
@@ -71,13 +70,6 @@ async fn get_user_self(user: User) -> Json<User> {
     Json(user)
 }
 
-#[derive(Deserialize)]
-struct UserCreate {
-    email: String,
-    password: String,
-    handle: String,
-}
-
 async fn create_user(
     State(state): State<AppState>,
     Json(details): Json<UserCreate>,
@@ -97,13 +89,6 @@ async fn create_user(
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct UserUpdate {
-    pfp: Option<ImageHash>,
-    handle: Box<str>,
-    display_name: Box<str>,
-}
-
 async fn modify_user(
     State(state): State<AppState>,
     user: User,
@@ -114,18 +99,6 @@ async fn modify_user(
         .update_user(user.id, details.handle, details.display_name, details.pfp)
         .await
         .map(Json)
-}
-
-#[derive(Deserialize)]
-struct LoginCredentials {
-    email: Box<str>,
-    password: Box<str>,
-}
-
-#[derive(Serialize)]
-struct LoginResponse {
-    token: Box<str>,
-    profile: User,
 }
 
 async fn login(
@@ -151,7 +124,7 @@ async fn login(
         Alphanumeric.sample_string(&mut rand::rng(), 128).into();
     state
         .connection
-        .create_user_token(token.as_bytes().into())
+        .create_user_token(user.id, token.as_bytes().into())
         .await?;
 
     Ok(Json(LoginResponse {

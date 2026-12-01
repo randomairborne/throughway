@@ -541,22 +541,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nilo-chat-app"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "axum",
- "blake3",
- "rand 0.10.4",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "vss",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -780,6 +764,22 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "axum",
+ "blake3",
+ "rand 0.10.4",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "vss",
 ]
 
 [[package]]

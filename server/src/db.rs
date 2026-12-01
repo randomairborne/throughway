@@ -63,7 +63,7 @@ handle_actions! {
         email: Box<str>,
         password: Box<str>
     }]
-    [create_user_token => (), CreateUserToken { token: Box<[u8]> }]
+    [create_user_token => (), CreateUserToken { id: UserId, token: Box<[u8]> }]
     [get_user => Option<User>, GetUser { id: UserId }]
     [get_user_auth => Option<(UserId, Box<str>)>, GetUserAuth { email: Box<str> }]
     [get_user_token => Option<UserId>, GetUserToken { token: Box<[u8]> }]
@@ -121,13 +121,13 @@ impl MessageDatabase {
             pfp: None,
         })
     }
-    fn create_user_token(&self, token: Box<[u8]>) -> Result<()> {
+    fn create_user_token(&self, id: UserId, token: Box<[u8]>) -> Result<()> {
         self.conn
             .prepare_cached(
                 "INSERT INTO tokens(id, created_at, secret) \
                 VALUES (?1, unixtime(), ?2)",
             )?
-            .execute((token,))?;
+            .execute((id, token))?;
         Ok(())
     }
     fn get_user(&self, user: UserId) -> Result<Option<User>> {
