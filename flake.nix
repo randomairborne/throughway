@@ -15,7 +15,7 @@
       system:
       let
         pkgs = import nixpkgs { inherit system; };
-        pkgDesc = (pkgs.lib.importTOML ./Cargo.toml).package;
+        pkgDesc = (pkgs.lib.importTOML ./server/Cargo.toml).package;
         botPkg = pkgs.rustPlatform.buildRustPackage {
           pname = pkgDesc.name;
           version = pkgDesc.version;
