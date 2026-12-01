@@ -21,16 +21,6 @@ pub struct MessageDbHandle {
     sender: MpscTx<ActorMessage>,
 }
 
-macro_rules! handle_action {
-    ($name:ident, $variant:path, $out:ty, $($a:ident, $b:ty),+) => {
-        pub async fn $name(self, $($a: $b),*) -> Result<$out> {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            self.sender.send({ $variant { tx, $($a),* }});
-            Ok(rx.await??)
-        }
-    };
-}
-
 // This macro generates an enum of actor messages, with the enums defined
 // in the final "argument" gaining the secret tx field. It also generates
 // the async function to send that actor message and wait for a response.
@@ -42,9 +32,12 @@ macro_rules! handle_actions {
 
         impl MessageDbHandle {
             $(
-                pub async fn $name(self, $($a: $b),*) -> Result<$out> {
+                pub async fn $name(&self, $($a: $b),*) -> Result<$out> {
                     let (tx, rx) = tokio::sync::oneshot::channel();
-                    self.sender.send({ActorMessage::$variant { tx, $($a),* }});
+                    self.sender
+                        .send({ActorMessage::$variant { tx, $($a),* }})
+                        .await
+                        .map_err(|_| Error::DatabaseHungUp)?;
                     Ok(rx.await??)
                 }
             )*
@@ -54,7 +47,9 @@ macro_rules! handle_actions {
             match msg {
                 $(
                     ActorMessage::$variant { tx, $($a),* } => {
-                        tx.send(db.$name($($a),*));
+                        // Send failure means the other side was
+                        // canceled and no longer needs a response
+                        let _ = tx.send(db.$name($($a),*));
                     }
                 ),*
             }
@@ -63,10 +58,21 @@ macro_rules! handle_actions {
 }
 
 handle_actions! {
-    [set_user => (), SetUser { user: User, email: Box<str>, password: Box<str> }]
+    [create_user => User, CreateUser {
+        handle: Box<str>,
+        email: Box<str>,
+        password: Box<str>
+    }]
+    [create_user_token => (), CreateUserToken { token: Box<[u8]> }]
     [get_user => Option<User>, GetUser { id: UserId }]
     [get_user_auth => Option<(UserId, Box<str>)>, GetUserAuth { email: Box<str> }]
-    [get_user_token => Option<UserId>, GetUserToken { token: Box<str> }]
+    [get_user_token => Option<UserId>, GetUserToken { token: Box<[u8]> }]
+    [update_user => User, UpdateUser {
+        id: UserId,
+        handle: Box<str>,
+        display_name: Box<str>,
+        pfp: Option<ImageHash>
+    }]
 }
 
 impl MessageDbHandle {
@@ -87,26 +93,41 @@ impl MessageDatabase {
     fn handle_message(&mut self, msg: ActorMessage) {
         handle_message(self, msg);
     }
-    fn set_user(
+    fn create_user(
         &mut self,
-        user: User,
+        handle: Box<str>,
         email: Box<str>,
         password: Box<str>,
-    ) -> Result<()> {
+    ) -> Result<User> {
         let transaction = self.conn.transaction()?;
+        let id: UserId = transaction
+            .prepare_cached(
+                "INSERT INTO users (handle) \
+                VALUES (?1)
+                RETURNING id",
+            )?
+            .query_one((&handle,), |a| a.get(0))?;
         transaction
             .prepare_cached(
                 "INSERT INTO user_auth (id, email, password) \
                 VALUES (?1, ?2, ?3)",
             )?
-            .execute((user.id, email, password))?;
-        transaction
-            .prepare_cached(
-                "INSERT INTO users (id, handle, display_name, pfp) \
-                VALUES (?1, ?2, ?3, ?4)",
-            )?
-            .execute((user.id, user.handle, user.display_name, user.pfp))?;
+            .execute((id, email, password))?;
         transaction.commit()?;
+        Ok(User {
+            id,
+            display_name: handle.clone(),
+            handle,
+            pfp: None,
+        })
+    }
+    fn create_user_token(&self, token: Box<[u8]>) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO tokens(id, created_at, secret) \
+                VALUES (?1, unixtime(), ?2)",
+            )?
+            .execute((token,))?;
         Ok(())
     }
     fn get_user(&self, user: UserId) -> Result<Option<User>> {
@@ -132,18 +153,43 @@ impl MessageDatabase {
     ) -> Result<Option<(UserId, Box<str>)>> {
         let user_meta = self
             .conn
-            .prepare_cached("SELECT id, password FROM users WHERE id = ?1")?
+            .prepare_cached("SELECT id, password FROM users WHERE email = ?1")?
             .query_one((email,), |v| Ok((v.get(0)?, v.get(1)?)))
             .optional()?;
         Ok(user_meta)
     }
-    fn get_user_token(&self, token: Box<str>) -> Result<Option<UserId>> {
+    fn get_user_token(&self, token: Box<[u8]>) -> Result<Option<UserId>> {
         let id = self
             .conn
-            .prepare_cached("SELECT id FROM tokens WHERE id = ?1")?
+            .prepare_cached("SELECT id FROM tokens WHERE token = ?1")?
             .query_one((token,), |v| Ok(v.get(0)?))
             .optional()?;
         Ok(id)
+    }
+    fn update_user(
+        &self,
+        id: UserId,
+        handle: Box<str>,
+        display_name: Box<str>,
+        pfp: Option<ImageHash>,
+    ) -> Result<User> {
+        let (handle, display_name, pfp) = self
+            .conn
+            .prepare_cached(
+                "UPDATE users \
+                SET handle = ?2, display_name = ?3, pfp = ?4 \
+                WHERE id = ?1 \
+                RETURNING handle, display_name, pfp",
+            )?
+            .query_one((id, handle, display_name, pfp), |v| {
+                Ok((v.get(0)?, v.get(1)?, v.get(2)?))
+            })?;
+        Ok(User {
+            id,
+            handle,
+            display_name,
+            pfp,
+        })
     }
 }
 
@@ -151,7 +197,8 @@ pub fn database_actor(mut actor: MessageDatabase) {
     while let Some(msg) = actor.receiver.blocking_recv() {
         actor.handle_message(msg);
     }
-    actor.conn.close();
+    // if we can't close... well, we're already shutting down
+    let _ = actor.conn.close();
 }
 
 // Utilities

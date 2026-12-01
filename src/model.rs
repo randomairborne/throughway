@@ -57,7 +57,7 @@ pub struct User {
     pub id: UserId,
     pub handle: Box<str>,
     pub display_name: Box<str>,
-    pub pfp: ImageHash,
+    pub pfp: Option<ImageHash>,
 }
 
 pub struct UserAuth {

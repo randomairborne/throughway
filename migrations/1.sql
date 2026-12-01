@@ -2,7 +2,7 @@ CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     handle TEXT NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
-    pfp BLOB NOT NULL
+    pfp BLOB 
 ) STRICT;
 
 CREATE TABLE user_auth (

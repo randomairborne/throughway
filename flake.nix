@@ -57,6 +57,7 @@
               rustfmt
               clippy
               (rustfmt.override { asNightly = true; })
+              nodejs_26
             ]
           );
 

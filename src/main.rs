@@ -1,10 +1,19 @@
 use std::sync::Arc;
 
-use axum::{Json, Router, routing::get};
+use argon2::{Argon2, PasswordHasher as _, PasswordVerifier as _};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    routing::{get, post},
+};
+use rand::distr::{Alphanumeric, SampleString as _};
 use rusqlite::OpenFlags;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use crate::db::{MessageDatabase, MessageDbHandle};
+use crate::{
+    db::{MessageDatabase, MessageDbHandle},
+    model::{ImageHash, User},
+};
 
 mod auth_extractor;
 mod db;
@@ -46,6 +55,7 @@ async fn main() {
             "/user/self",
             get(get_user_self).post(create_user).put(modify_user),
         )
+        .route("/login", post(login))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.unwrap();
@@ -57,7 +67,9 @@ async fn main() {
     actor.join().unwrap();
 }
 
-async fn get_user_self() {}
+async fn get_user_self(user: User) -> Json<User> {
+    Json(user)
+}
 
 #[derive(Deserialize)]
 struct UserCreate {
@@ -66,6 +78,84 @@ struct UserCreate {
     handle: String,
 }
 
-async fn create_user(Json(details): Json<UserCreate>) -> Result<(), Error> {}
+async fn create_user(
+    State(state): State<AppState>,
+    Json(details): Json<UserCreate>,
+) -> Result<(), Error> {
+    let hasher = Argon2::default();
+    let hashed_password = hasher
+        .hash_password(details.password.as_bytes())?
+        .to_string();
+    state
+        .connection
+        .create_user(
+            details.handle.into(),
+            details.email.into(),
+            hashed_password.into(),
+        )
+        .await?;
+    Ok(())
+}
 
-async fn modify_user() {}
+#[derive(Deserialize)]
+struct UserUpdate {
+    pfp: Option<ImageHash>,
+    handle: Box<str>,
+    display_name: Box<str>,
+}
+
+async fn modify_user(
+    State(state): State<AppState>,
+    user: User,
+    Json(details): Json<UserUpdate>,
+) -> Result<Json<User>, Error> {
+    state
+        .connection
+        .update_user(user.id, details.handle, details.display_name, details.pfp)
+        .await
+        .map(Json)
+}
+
+#[derive(Deserialize)]
+struct LoginCredentials {
+    email: Box<str>,
+    password: Box<str>,
+}
+
+#[derive(Serialize)]
+struct LoginResponse {
+    token: Box<str>,
+    profile: User,
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(credentials): Json<LoginCredentials>,
+) -> Result<Json<LoginResponse>, Error> {
+    let (user_id, password_hash) = state
+        .connection
+        .get_user_auth(credentials.email)
+        .await?
+        .ok_or(Error::UserNotFound)?;
+    // this is the password verification step!
+    Argon2::default()
+        .verify_password(&credentials.password.as_bytes(), &*password_hash)?;
+
+    let user = state
+        .connection
+        .get_user(user_id)
+        .await?
+        .ok_or(Error::UserNotFound)?;
+
+    let token: Box<str> =
+        Alphanumeric.sample_string(&mut rand::rng(), 128).into();
+    state
+        .connection
+        .create_user_token(token.as_bytes().into())
+        .await?;
+
+    Ok(Json(LoginResponse {
+        token,
+        profile: user,
+    }))
+}

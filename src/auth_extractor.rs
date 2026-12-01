@@ -13,10 +13,15 @@ impl FromRequestParts<AppState> for User {
             .headers
             .get("Authorization")
             .ok_or(Error::Unauthorized)?;
-        if let Some(uid) = state.connection.get_user_token(token).await? {
+        if let Some(uid) = state
+            .connection
+            .get_user_token(token.as_bytes().into())
+            .await?
+        {
             state
                 .connection
                 .get_user(uid)
+                .await?
                 .ok_or(Error::AuthedUserNotFound)
         } else {
             Err(Error::Unauthorized)
