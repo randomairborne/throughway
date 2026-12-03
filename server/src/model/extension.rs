@@ -29,7 +29,6 @@ pub struct UserUpdate {
 
 #[derive(Serialize, Deserialize)]
 pub struct UserAuth {
-    pub id: UserId,
     pub email: Box<str>,
     pub password: Box<str>,
 }
