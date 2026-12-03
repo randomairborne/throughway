@@ -11,7 +11,9 @@ use rusqlite::OpenFlags;
 
 use crate::{
     db::{MessageDatabase, MessageDbHandle},
-    model::{LoginCredentials, LoginResponse, User, UserCreate, UserUpdate},
+    model::{
+        LoginCredentials, LoginResponse, User, UserCreate, UserId, UserUpdate,
+    },
 };
 
 mod auth_extractor;
@@ -70,15 +72,27 @@ async fn get_user_self(user: User) -> Json<User> {
     Json(user)
 }
 
+async fn create_token(
+    connection: &MessageDbHandle,
+    id: UserId,
+) -> Result<Box<str>, Error> {
+    let token: Box<str> =
+        Alphanumeric.sample_string(&mut rand::rng(), 128).into();
+    connection
+        .create_user_token(id, token.as_bytes().into())
+        .await?;
+    Ok(token)
+}
+
 async fn create_user(
     State(state): State<AppState>,
     Json(details): Json<UserCreate>,
-) -> Result<(), Error> {
+) -> Result<Json<LoginResponse>, Error> {
     let hasher = Argon2::default();
     let hashed_password = hasher
         .hash_password(details.password.as_bytes())?
         .to_string();
-    state
+    let user = state
         .connection
         .create_user(
             details.handle.into(),
@@ -86,7 +100,11 @@ async fn create_user(
             hashed_password.into(),
         )
         .await?;
-    Ok(())
+    let token = create_token(&state.connection, user.id).await?;
+    Ok(Json(LoginResponse {
+        token,
+        profile: user,
+    }))
 }
 
 async fn modify_user(
@@ -120,12 +138,7 @@ async fn login(
         .await?
         .ok_or(Error::UserNotFound)?;
 
-    let token: Box<str> =
-        Alphanumeric.sample_string(&mut rand::rng(), 128).into();
-    state
-        .connection
-        .create_user_token(user.id, token.as_bytes().into())
-        .await?;
+    let token = create_token(&state.connection, user.id).await?;
 
     Ok(Json(LoginResponse {
         token,
