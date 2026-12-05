@@ -1,0 +1,9 @@
+{
+	"terminal.integrated.profiles.osx": {
+		"nix": {
+			"path": "nix",
+			"args": ["develop"],
+			"icon": "chat-sparkle"
+		}
+	}
+}
