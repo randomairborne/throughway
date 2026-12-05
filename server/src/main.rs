@@ -11,6 +11,7 @@ use rusqlite::OpenFlags;
 
 use crate::{
     db::{MessageDatabase, MessageDbHandle},
+    error::constraint_violation_to_error,
     model::{
         LoginCredentials, LoginResponse, User, UserCreate, UserId, UserUpdate,
     },
@@ -85,6 +86,19 @@ async fn create_token(
     Ok(token)
 }
 
+fn validate_user_handle(handle: &str) -> Result<(), Error> {
+    const MINIMUM_HANDLE_LENGTH: usize = 4;
+    if handle.len() >= MINIMUM_HANDLE_LENGTH
+        && handle
+            .chars()
+            .all(|c| ('a'..='z').contains(&c) || c.is_ascii_digit())
+    {
+        Ok(())
+    } else {
+        Err(Error::InvalidUserHandle)
+    }
+}
+
 async fn create_user(
     State(state): State<AppState>,
     Json(details): Json<UserCreate>,
@@ -100,7 +114,10 @@ async fn create_user(
             details.email.into(),
             hashed_password.into(),
         )
-        .await?;
+        .await
+        .map_err(|e| {
+            constraint_violation_to_error(e, Error::UserHandleTaken)
+        })?;
     let token = create_token(&state.connection, user.id).await?;
     Ok(Json(LoginResponse {
         token,
@@ -113,11 +130,13 @@ async fn modify_user(
     user: User,
     Json(details): Json<UserUpdate>,
 ) -> Result<Json<User>, Error> {
+    validate_user_handle(&details.handle)?;
     state
         .connection
         .update_user(user.id, details.handle, details.display_name, details.pfp)
         .await
         .map(Json)
+        .map_err(|e| constraint_violation_to_error(e, Error::UserHandleTaken))
 }
 
 async fn login(
