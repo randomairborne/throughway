@@ -176,7 +176,7 @@ impl MessageDatabase {
     fn get_user_token(&self, token: Box<[u8]>) -> Result<Option<UserId>> {
         let id = self
             .conn
-            .prepare_cached("SELECT user FROM tokens WHERE token = ?1")?
+            .prepare_cached("SELECT user FROM tokens WHERE secret = ?1")?
             .query_one((token,), |v| Ok(v.get(0)?))
             .optional()?;
         Ok(id)

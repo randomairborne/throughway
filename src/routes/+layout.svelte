@@ -10,7 +10,7 @@
 	let { children }: LayoutProps = $props();
 	onMount(() => {
 		if (!appState.client) {
-			const token = window.localStorage.getItem('client');
+			const token = window.localStorage.getItem('token');
 			if (token) {
 				Client.withToken(token).then((a) => (appState.client = a));
 			}
@@ -21,7 +21,6 @@
 			window.localStorage.setItem('token', appState.client.token);
 		}
 	});
-	export const prerender = true;
 </script>
 
 <svelte:head>
