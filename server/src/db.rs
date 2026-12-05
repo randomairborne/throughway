@@ -87,7 +87,20 @@ pub struct MessageDatabase {
 }
 
 impl MessageDatabase {
+    const PRAGMAS: [(&str, &str); 7] = [
+        ("journal_mode", "WAL"),
+        ("synchronous", "NORMAL"),
+        ("cache_size", "-65535"),
+        ("mmap_size", "268435456"),
+        ("temp_store", "MEMORY"),
+        ("busy_timeout", "0"),
+        ("foreign_keys", "ON"),
+    ];
     pub fn new(receiver: MpscRx<ActorMessage>, db: Connection) -> Self {
+        for (pragma, pragma_value) in Self::PRAGMAS {
+            db.pragma_update(None, pragma, pragma_value)
+                .expect("Hardcoded pragmas should be valid");
+        }
         Self { receiver, conn: db }
     }
     fn handle_message(&mut self, msg: ActorMessage) {
@@ -102,8 +115,8 @@ impl MessageDatabase {
         let transaction = self.conn.transaction()?;
         let id: UserId = transaction
             .prepare_cached(
-                "INSERT INTO users (handle) \
-                VALUES (?1)
+                "INSERT INTO users (handle, display_name) \
+                VALUES (?1, ?1)
                 RETURNING id",
             )?
             .query_one((&handle,), |a| a.get(0))?;
@@ -124,8 +137,8 @@ impl MessageDatabase {
     fn create_user_token(&self, id: UserId, token: Box<[u8]>) -> Result<()> {
         self.conn
             .prepare_cached(
-                "INSERT INTO tokens(id, created_at, secret) \
-                VALUES (?1, unixtime(), ?2)",
+                "INSERT INTO tokens(user, created_at, secret) \
+                VALUES (?1, unixepoch(), ?2)",
             )?
             .execute((id, token))?;
         Ok(())
@@ -153,7 +166,9 @@ impl MessageDatabase {
     ) -> Result<Option<(UserId, Box<str>)>> {
         let user_meta = self
             .conn
-            .prepare_cached("SELECT id, password FROM users WHERE email = ?1")?
+            .prepare_cached(
+                "SELECT id, password FROM user_auth WHERE email = ?1",
+            )?
             .query_one((email,), |v| Ok((v.get(0)?, v.get(1)?)))
             .optional()?;
         Ok(user_meta)
@@ -161,7 +176,7 @@ impl MessageDatabase {
     fn get_user_token(&self, token: Box<[u8]>) -> Result<Option<UserId>> {
         let id = self
             .conn
-            .prepare_cached("SELECT id FROM tokens WHERE token = ?1")?
+            .prepare_cached("SELECT user FROM tokens WHERE token = ?1")?
             .query_one((token,), |v| Ok(v.get(0)?))
             .optional()?;
         Ok(id)

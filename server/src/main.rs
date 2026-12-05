@@ -65,6 +65,7 @@ async fn main() {
         .with_graceful_shutdown(vss::shutdown_signal())
         .await
         .unwrap();
+    println!("shutting down");
     actor.join().unwrap();
 }
 

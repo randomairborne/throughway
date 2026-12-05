@@ -38,6 +38,7 @@ impl From<argon2::password_hash::Error> for Error {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        eprintln!("{self:?}");
         (StatusCode::INTERNAL_SERVER_ERROR, "An error occurred.")
             .into_response()
     }
